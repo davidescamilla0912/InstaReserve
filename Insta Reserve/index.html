@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reservas por Instagram</title>
+  <meta name="description" content="Reserva tu mesa directamente por mensaje de Instagram. Prototipo de InstaReserve.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+  <!-- ===== Navegación ===== -->
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#home">
+        <span class="brand-mark" data-bind="brand.logoLetter">D</span>
+        <span class="brand-name" data-bind="brand.name">Díscolo</span>
+        <span class="brand-x">× InstaReserve</span>
+      </a>
+      <nav class="nav-links" aria-label="Principal">
+        <a href="#home">Inicio</a>
+        <a href="#chat">Chat en vivo</a>
+        <a href="#como-funciona">Cómo funciona</a>
+      </nav>
+      <a class="btn btn-small" href="#chat" data-try>Reservar ahora</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- ===== HOME / HERO ===== -->
+    <section id="home" class="hero">
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <span class="eyebrow"><span class="pulse"></span> <span data-bind="landing.eyebrow">Reservas abiertas</span></span>
+          <h1 data-rich="landing.title">Tu mesa, <span class="hl">a un DM</span> de distancia.</h1>
+          <p class="lead" data-bind="landing.lead"></p>
+          <div class="hero-ctas">
+            <a class="btn" href="#chat" data-try>Probar una reserva</a>
+            <a class="btn btn-ghost" href="#chat">Ver chats en vivo</a>
+          </div>
+          <ul class="hero-facts">
+            <li><strong>&lt; 5 s</strong><span>tiempo de respuesta</span></li>
+            <li><strong>24/7</strong><span>atención por DM</span></li>
+            <li><strong>0</strong><span>apps que descargar</span></li>
+          </ul>
+        </div>
+
+        <div class="hero-visual" aria-hidden="true">
+          <div class="phone">
+            <div class="phone-notch"></div>
+            <div class="mini-head">
+              <span class="avatar brand sm" data-bind="brand.logoLetter">D</span>
+              <div><strong data-bind="brand.handle">discolo</strong><small>Responde al instante</small></div>
+            </div>
+            <div class="mini-body">
+              <div class="mini-msg left">¡Hola! 👋 ¿En qué te ayudo hoy?</div>
+              <div class="mini-msg right">¿Hay mesa para 4 el sábado? 🙌</div>
+              <div class="mini-msg left" data-tpl="¡Claro! Tengo {hora1} en {zona1}. ¿Te la aparto?"></div>
+              <div class="mini-msg right">Sí porfa 🙏</div>
+              <div class="mini-card">
+                <span class="res-check">✓</span>
+                <div><strong>Reserva confirmada</strong><small data-tpl="Sáb · {hora1} · 4 personas"></small></div>
+              </div>
+            </div>
+            <div class="mini-input">Mensaje…</div>
+          </div>
+          <div class="float-note">
+            <span class="avatar brand sm" data-bind="brand.logoLetter">D</span>
+            <div><strong>Instagram · ahora</strong><span data-tpl="{handle}: Tu reserva {prefijo}-7K2Q está confirmada ✅"></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track" id="marqueeTrack"></div>
+    </div>
+
+    <!-- ===== CHAT EN VIVO ===== -->
+    <section id="chat" class="chat-section">
+      <div class="section-head">
+        <div>
+          <span class="live-pill"><span class="pulse"></span> En vivo</span>
+          <h2 data-tpl="Así se ve la bandeja de {negocio}"></h2>
+          <p>Los clientes escriben, el asistente responde y cada reserva aparece en el panel al instante. Abre <strong>“Prueba tú mismo”</strong> para reservar como si fueras cliente.</p>
+        </div>
+        <div class="controls">
+          <button id="speedBtn" class="chip" type="button">Velocidad 1×</button>
+          <button id="resetBtn" class="chip" type="button">↺ Reiniciar demo</button>
+        </div>
+      </div>
+
+      <div class="chat-grid">
+        <!-- Simulación de Instagram Direct -->
+        <div class="dm-app" id="dmApp">
+          <aside class="inbox">
+            <div class="inbox-head">
+              <span class="inbox-user"><span data-bind="brand.handle">discolo</span>
+                <svg class="icon sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+              </span>
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+            </div>
+            <div class="inbox-search">
+              <svg class="icon sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              Buscar
+            </div>
+            <div class="inbox-tabs">
+              <span class="active">Mensajes</span>
+              <span>Solicitudes</span>
+            </div>
+            <ul class="conv-list" id="convList"></ul>
+          </aside>
+
+          <section class="thread" id="thread">
+            <header class="thread-head" id="threadHead"></header>
+            <div class="thread-body" id="threadBody"></div>
+            <div class="quick-replies" id="quickReplies" hidden></div>
+            <form class="composer" id="composer" autocomplete="off">
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg>
+              <input id="composerInput" type="text" placeholder="Mensaje…" aria-label="Escribe un mensaje">
+              <button type="submit">Enviar</button>
+            </form>
+          </section>
+        </div>
+
+        <!-- Panel de reservas -->
+        <aside class="res-panel">
+          <div class="res-panel-head">
+            <h3>Reservas en vivo</h3>
+            <span class="muted">Panel del equipo</span>
+          </div>
+          <div class="stats">
+            <div><strong id="statRes">0</strong><span>reservas</span></div>
+            <div><strong id="statPeople">0</strong><span>personas</span></div>
+            <div><strong id="statChats">0</strong><span>chats</span></div>
+          </div>
+          <ul class="res-list" id="resList"></ul>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ===== CÓMO FUNCIONA ===== -->
+    <section id="como-funciona" class="how">
+      <div class="section-head simple">
+        <div>
+          <h2>Cómo funciona</h2>
+          <p data-tpl="El cliente nunca sale de Instagram. El equipo de {negocio} solo ve reservas listas."></p>
+        </div>
+      </div>
+      <ol class="steps">
+        <li>
+          <span class="step-n">01</span>
+          <h3>El cliente escribe por DM</h3>
+          <p data-tpl="Desde una historia, un post o el perfil de {negocio}. Sin links ni formularios."></p>
+        </li>
+        <li>
+          <span class="step-n">02</span>
+          <h3>El asistente responde al instante</h3>
+          <p>Pregunta personas, día, hora y zona con respuestas rápidas, y resuelve dudas de horarios o eventos.</p>
+        </li>
+        <li>
+          <span class="step-n">03</span>
+          <h3>La reserva queda confirmada</h3>
+          <p>Se genera un código, el cliente recibe su comprobante y el equipo la ve en su panel.</p>
+        </li>
+      </ol>
+      <ul class="features" id="featuresList"></ul>
+    </section>
+
+    <!-- ===== CTA FINAL ===== -->
+    <section class="cta">
+      <h2 data-bind="landing.finalTitle"></h2>
+      <p data-bind="landing.finalLead"></p>
+      <a class="btn" href="#chat" data-try>Hacer una reserva de prueba</a>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span><strong data-bind="brand.name">Díscolo</strong> × InstaReserve</span>
+    <span class="muted">Prototipo sin backend: los mensajes y reservas son simulados. · <a href="portal.html">Portal</a></span>
+  </footer>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="js/utils.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/bot-engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
