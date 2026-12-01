@@ -1,0 +1,30 @@
+{
+  "name": "instareserve",
+  "private": true,
+  "description": "CRM omnicanal multi-empresa con bot de IA supervisado por humanos",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run db:migrate -w @instareserve/api",
+    "db:seed": "npm run db:seed -w @instareserve/api",
+    "dev:api": "npm run start:dev -w @instareserve/api",
+    "dev:web": "npm run dev -w @instareserve/web",
+    "build": "npm run build --workspaces --if-present",
+    "start:api": "npm run start -w @instareserve/api",
+    "start:web": "npm run start -w @instareserve/web",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e -w @instareserve/api",
+    "lint:types": "npm run lint:types --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "prisma@6.19.3": true,
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true
+  }
+}

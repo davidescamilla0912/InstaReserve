@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api-y-web:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ir_owner
+          POSTGRES_PASSWORD: ir_owner_dev
+          POSTGRES_DB: instareserve_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ir_owner" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://ir_app:ir_app_dev@localhost:5432/instareserve_test?schema=public
+      TEST_DATABASE_OWNER_URL: postgresql://ir_owner:ir_owner_dev@localhost:5432/instareserve_test?schema=public
+      PGPASSWORD: ir_owner_dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Crear el rol de la API (sin BYPASSRLS)
+        run: psql -h localhost -U ir_owner -d instareserve_test -c "CREATE ROLE ir_app LOGIN PASSWORD 'ir_app_dev' NOSUPERUSER NOBYPASSRLS;"
+      - run: npm ci
+      - run: npx prisma generate
+        working-directory: apps/api
+      - run: npm run lint:types
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:e2e

@@ -1,0 +1,461 @@
+// Modelo de datos de InstaReserve (docs/ARQUITECTURA.md §3).
+// Regla de aislamiento: toda tabla de negocio lleva empresa_id y tiene
+// Row Level Security (ver migración *_rls). Las tablas globales
+// (usuarios, sesiones, integraciones_api) no tienen RLS y solo se
+// acceden desde servicios que validan permisos.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // rol ir_app (sujeto a RLS)
+  directUrl = env("DATABASE_OWNER_URL") // dueño del esquema: migraciones
+}
+
+// ---------------------------------------------------------------- enums
+
+enum EstadoEmpresa {
+  activa
+  suspendida
+}
+
+enum TipoEvento {
+  academia
+  evento
+  otro
+}
+
+enum EstadoEvento {
+  borrador
+  activo
+  pausado
+}
+
+enum RolEmpresa {
+  admin_empresa
+  asesor
+}
+
+enum TipoCanal {
+  instagram
+  facebook
+  whatsapp
+}
+
+enum EstadoCanal {
+  conectado
+  desconectado
+}
+
+enum EstadoConversacion {
+  bot
+  humano
+  pendiente
+  cerrada
+}
+
+enum DireccionMensaje {
+  entrante
+  saliente
+}
+
+enum AutorMensaje {
+  contacto
+  bot
+  asesor
+  sistema
+}
+
+enum EstadoEnvio {
+  pendiente
+  enviando
+  enviado
+  fallido
+  descartado
+}
+
+enum TipoAlerta {
+  reclamo
+  pago
+  baja_confianza
+  palabra_clave
+  limite
+  bot_caido
+}
+
+enum EstadoAlerta {
+  abierta
+  atendida
+}
+
+enum ActorTipo {
+  usuario
+  bot
+  sistema
+}
+
+// ------------------------------------------------------- tablas globales
+
+model Usuario {
+  id            String    @id @default(uuid()) @db.Uuid
+  email         String    @unique // siempre en minúsculas
+  passwordHash  String    @map("password_hash")
+  nombre        String
+  esSuperadmin  Boolean   @default(false) @map("es_superadmin")
+  activo        Boolean   @default(true)
+  ultimoLoginAt DateTime? @map("ultimo_login_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  membresias       Membresia[]
+  eventosAsignados UsuarioEvento[]
+  sesiones         Sesion[]
+
+  @@map("usuarios")
+}
+
+/// Refresh tokens con rotación. Si se reutiliza un token ya rotado,
+/// se revoca toda la familia (posible robo).
+model Sesion {
+  id             String    @id @default(uuid()) @db.Uuid
+  usuarioId      String    @map("usuario_id") @db.Uuid
+  familia        String    @db.Uuid
+  tokenHash      String    @unique @map("token_hash")
+  expiraAt       DateTime  @map("expira_at") @db.Timestamptz(3)
+  revocadaAt     DateTime? @map("revocada_at") @db.Timestamptz(3)
+  reemplazadaPor String?   @map("reemplazada_por") @db.Uuid
+  ip             String?
+  userAgent      String?   @map("user_agent")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@index([familia])
+  @@map("sesiones")
+}
+
+/// Configuración global de la plataforma (N8N, Meta). Los secretos se guardan cifrados.
+model Ajuste {
+  clave     String   @id
+  valor     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("ajustes")
+}
+
+/// Credenciales de máquinas (N8N). Solo se guarda el hash de la clave.
+model IntegracionApi {
+  id          String    @id @default(uuid()) @db.Uuid
+  nombre      String
+  keyPrefix   String    @map("key_prefix")
+  keyHash     String    @unique @map("key_hash")
+  scopes      String[]
+  activa      Boolean   @default(true)
+  ultimoUsoAt DateTime? @map("ultimo_uso_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("integraciones_api")
+}
+
+// ------------------------------------------------- tablas por empresa (RLS)
+
+model Empresa {
+  id          String        @id @default(uuid()) @db.Uuid
+  nombre      String
+  nit         String?
+  estado      EstadoEmpresa @default(activa)
+  plan        String        @default("pro")
+  color       String        @default("#6d3cf5")
+  /// Papelera: se oculta de inmediato y se borra definitivamente pasados PAPELERA_DIAS.
+  eliminadaAt DateTime?     @map("eliminada_at") @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  eventos        Evento[]
+  membresias     Membresia[]
+  canales        Canal[]
+  contactos      Contacto[]
+  conversaciones Conversacion[]
+  mensajes       Mensaje[]
+  alertas        Alerta[]
+  etiquetas      Etiqueta[]
+
+  @@index([eliminadaAt])
+  @@map("empresas")
+}
+
+model Evento {
+  id                     String       @id @default(uuid()) @db.Uuid
+  empresaId              String       @map("empresa_id") @db.Uuid
+  nombre                 String
+  slug                   String
+  tipo                   TipoEvento
+  estado                 EstadoEvento @default(borrador)
+  limiteMsgsConversacion Int          @default(20) @map("limite_msgs_conversacion")
+  cuotaMsgsMes           Int          @default(3000) @map("cuota_msgs_mes")
+  zonaHoraria            String       @default("America/Bogota") @map("zona_horaria")
+  kbVersionActiva        Int?         @map("kb_version_activa")
+  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  empresa           Empresa         @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  canales           Canal[]
+  kbVersiones       KbVersion[]
+  etapas            PipelineEtapa[]
+  conversaciones    Conversacion[]
+  usuariosAsignados UsuarioEvento[]
+
+  @@unique([empresaId, slug])
+  @@index([empresaId])
+  @@map("eventos")
+}
+
+model Membresia {
+  usuarioId String     @map("usuario_id") @db.Uuid
+  empresaId String     @map("empresa_id") @db.Uuid
+  rol       RolEmpresa
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+
+  @@id([usuarioId, empresaId])
+  @@index([empresaId])
+  @@map("membresias")
+}
+
+/// Eventos que atiende un asesor (los admin de empresa ven todos).
+model UsuarioEvento {
+  usuarioId String @map("usuario_id") @db.Uuid
+  eventoId  String @map("evento_id") @db.Uuid
+  empresaId String @map("empresa_id") @db.Uuid
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  evento  Evento  @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+
+  @@id([usuarioId, eventoId])
+  @@index([empresaId])
+  @@map("usuario_eventos")
+}
+
+/// Un canal (página de Facebook / cuenta de Instagram) apunta a un evento por defecto.
+model Canal {
+  id           String      @id @default(uuid()) @db.Uuid
+  empresaId    String      @map("empresa_id") @db.Uuid
+  eventoId     String      @map("evento_id") @db.Uuid
+  tipo         TipoCanal
+  externalId   String      @map("external_id") // page_id / ig_user_id
+  nombre       String
+  tokenCifrado String?     @map("token_cifrado") // AES-256-GCM (KMS en producción), nunca sale al front
+  /// Canal de prueba: no habla con Meta; los mensajes entran por el simulador del panel.
+  simulado     Boolean     @default(false)
+  estado       EstadoCanal @default(conectado)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  empresa        Empresa        @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  evento         Evento         @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  contactos      Contacto[]
+  conversaciones Conversacion[]
+
+  @@unique([tipo, externalId])
+  @@index([empresaId])
+  @@index([eventoId])
+  @@map("canales")
+}
+
+model KbVersion {
+  id          String    @id @default(uuid()) @db.Uuid
+  empresaId   String    @map("empresa_id") @db.Uuid
+  eventoId    String    @map("evento_id") @db.Uuid
+  version     Int
+  contenido   Json
+  creadoPorId String?   @map("creado_por_id") @db.Uuid
+  publicadaAt DateTime? @map("publicada_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  evento Evento @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+
+  @@unique([eventoId, version])
+  @@index([empresaId])
+  @@map("kb_versiones")
+}
+
+model PipelineEtapa {
+  id           String  @id @default(uuid()) @db.Uuid
+  empresaId    String  @map("empresa_id") @db.Uuid
+  eventoId     String  @map("evento_id") @db.Uuid
+  clave        String
+  nombre       String
+  orden        Int
+  esConversion Boolean @default(false) @map("es_conversion")
+  color        String  @default("#9a96a3")
+
+  evento         Evento         @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  conversaciones Conversacion[]
+
+  @@unique([eventoId, clave])
+  @@index([empresaId])
+  @@map("pipeline_etapas")
+}
+
+model Contacto {
+  id               String    @id @default(uuid()) @db.Uuid
+  empresaId        String    @map("empresa_id") @db.Uuid
+  eventoId         String    @map("evento_id") @db.Uuid
+  canalId          String    @map("canal_id") @db.Uuid
+  externalUserId   String    @map("external_user_id") // PSID / IGSID
+  nombre           String?
+  username         String?
+  telefono         String?
+  email            String?
+  consentimientoAt DateTime? @map("consentimiento_at") @db.Timestamptz(3)
+  suprimidoAt      DateTime? @map("suprimido_at") @db.Timestamptz(3) // Ley 1581: supresión
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  empresa        Empresa        @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  canal          Canal          @relation(fields: [canalId], references: [id], onDelete: Cascade)
+  conversaciones Conversacion[]
+
+  @@unique([canalId, externalUserId])
+  @@index([empresaId])
+  @@index([eventoId])
+  @@map("contactos")
+}
+
+model Conversacion {
+  id               String             @id @default(uuid()) @db.Uuid
+  empresaId        String             @map("empresa_id") @db.Uuid
+  eventoId         String             @map("evento_id") @db.Uuid
+  contactoId       String             @map("contacto_id") @db.Uuid
+  canalId          String             @map("canal_id") @db.Uuid
+  estado           EstadoConversacion @default(bot)
+  asignadoAId      String?            @map("asignado_a_id") @db.Uuid
+  tomadoAt         DateTime?          @map("tomado_at") @db.Timestamptz(3)
+  huboHumano       Boolean            @default(false) @map("hubo_humano")
+  etapaId          String?            @map("etapa_id") @db.Uuid
+  msgsBotCount     Int                @default(0) @map("msgs_bot_count")
+  noLeidos         Int                @default(0) @map("no_leidos")
+  memoria          Json               @default("{}")
+  pendienteDesde   DateTime?          @map("pendiente_desde") @db.Timestamptz(3)
+  ultimoEntranteAt DateTime?          @map("ultimo_entrante_at") @db.Timestamptz(3)
+  ultimoMensajeAt  DateTime?          @map("ultimo_mensaje_at") @db.Timestamptz(3)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  empresa   Empresa                @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  evento    Evento                 @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  contacto  Contacto               @relation(fields: [contactoId], references: [id], onDelete: Cascade)
+  canal     Canal                  @relation(fields: [canalId], references: [id], onDelete: Cascade)
+  etapa     PipelineEtapa?         @relation(fields: [etapaId], references: [id], onDelete: SetNull)
+  mensajes  Mensaje[]
+  alertas   Alerta[]
+  etiquetas ConversacionEtiqueta[]
+
+  @@index([empresaId])
+  @@index([eventoId, estado, ultimoMensajeAt(sort: Desc)])
+  @@index([contactoId])
+  @@map("conversaciones")
+}
+
+model Mensaje {
+  id                String           @id @default(uuid()) @db.Uuid
+  empresaId         String           @map("empresa_id") @db.Uuid
+  eventoId          String           @map("evento_id") @db.Uuid
+  conversacionId    String           @map("conversacion_id") @db.Uuid
+  direccion         DireccionMensaje
+  autor             AutorMensaje
+  usuarioId         String?          @map("usuario_id") @db.Uuid // asesor que escribió
+  texto             String
+  adjuntos          Json             @default("[]")
+  externalId        String?          @unique @map("external_id") // id de Meta: idempotencia
+  /// Clave enviada por N8N en cada respuesta: un reintento no duplica el mensaje.
+  claveIdempotencia String?          @unique @map("clave_idempotencia")
+  meta              Json? // intención, confianza, productos, kb_version, tag HUMAN_AGENT…
+  estadoEnvio       EstadoEnvio?     @map("estado_envio")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  empresa      Empresa      @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  conversacion Conversacion @relation(fields: [conversacionId], references: [id], onDelete: Cascade)
+
+  @@index([conversacionId, createdAt])
+  @@index([eventoId, createdAt])
+  @@index([eventoId, autor, createdAt])
+  @@index([estadoEnvio, createdAt])
+  @@index([empresaId])
+  @@map("mensajes")
+}
+
+model Alerta {
+  id             String       @id @default(uuid()) @db.Uuid
+  empresaId      String       @map("empresa_id") @db.Uuid
+  eventoId       String       @map("evento_id") @db.Uuid
+  conversacionId String       @map("conversacion_id") @db.Uuid
+  mensajeId      String?      @map("mensaje_id") @db.Uuid
+  tipo           TipoAlerta
+  detalle        String
+  estado         EstadoAlerta @default(abierta)
+  atendidaPorId  String?      @map("atendida_por_id") @db.Uuid
+  atendidaAt     DateTime?    @map("atendida_at") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  empresa      Empresa      @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  conversacion Conversacion @relation(fields: [conversacionId], references: [id], onDelete: Cascade)
+
+  @@index([eventoId, estado, createdAt(sort: Desc)])
+  @@index([empresaId])
+  @@map("alertas")
+}
+
+model Etiqueta {
+  id        String  @id @default(uuid()) @db.Uuid
+  empresaId String  @map("empresa_id") @db.Uuid
+  nombre    String
+  color     String
+  clave     String?
+
+  empresa        Empresa                @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  conversaciones ConversacionEtiqueta[]
+
+  @@unique([empresaId, nombre])
+  @@map("etiquetas")
+}
+
+model ConversacionEtiqueta {
+  conversacionId String @map("conversacion_id") @db.Uuid
+  etiquetaId     String @map("etiqueta_id") @db.Uuid
+  empresaId      String @map("empresa_id") @db.Uuid
+
+  conversacion Conversacion @relation(fields: [conversacionId], references: [id], onDelete: Cascade)
+  etiqueta     Etiqueta     @relation(fields: [etiquetaId], references: [id], onDelete: Cascade)
+
+  @@id([conversacionId, etiquetaId])
+  @@index([empresaId])
+  @@map("conversacion_etiquetas")
+}
+
+/// Solo inserción: el rol ir_app no tiene UPDATE ni DELETE sobre esta tabla.
+/// Sin claves foráneas a propósito: el registro sobrevive aunque se borre la entidad.
+model Auditoria {
+  id        BigInt    @id @default(autoincrement())
+  empresaId String?   @map("empresa_id") @db.Uuid
+  eventoId  String?   @map("evento_id") @db.Uuid
+  actorTipo ActorTipo @map("actor_tipo")
+  actorId   String?   @map("actor_id") @db.Uuid
+  accion    String
+  entidad   String?
+  entidadId String?   @map("entidad_id")
+  antes     Json?
+  despues   Json?
+  detalle   String?
+  ip        String?
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([empresaId, createdAt(sort: Desc)])
+  @@index([eventoId, createdAt(sort: Desc)])
+  @@map("auditoria")
+}

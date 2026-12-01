@@ -1,0 +1,29 @@
+# Infraestructura local de desarrollo. En producción: RDS PostgreSQL + ElastiCache Redis.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: instareserve-postgres
+    environment:
+      # Dueño del esquema: solo para migraciones y seed. La API usa el rol ir_app (sujeto a RLS).
+      POSTGRES_USER: ir_owner
+      POSTGRES_PASSWORD: ir_owner_dev
+      POSTGRES_DB: instareserve
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ir_owner -d instareserve"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: instareserve-redis
+    ports:
+      - "6380:6379"
+
+volumes:
+  pgdata:
